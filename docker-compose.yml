@@ -70,8 +70,8 @@ services:
       PS_INSTALL_AUTO: "1"
       PS_LANGUAGE: en
       PS_COUNTRY: US
-      ADMIN_MAIL: admin@example.com
-      ADMIN_PASSWD: Admin123!
+      ADMIN_MAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWD: ${ADMIN_PASSWORD}
       PS_FOLDER_ADMIN: administration
       PS_FOLDER_INSTALL: install
       PS_DOMAIN: ${PS_DOMAIN:-prestashop}
@@ -152,6 +152,12 @@ services:
         condition: service_healthy
       prestashop-postinstall:
         condition: service_completed_successfully
+    environment:
+      - TEST_SCOPE=${TEST_SCOPE:-all}
+      - ADMIN_EMAIL=${ADMIN_EMAIL}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - API_USER=${API_USER}
+      - API_PASSWORD=${API_PASSWORD}
     command:
       - --browser=${BROWSER:-chrome}
       - --headless=${HEADLESS:-true}

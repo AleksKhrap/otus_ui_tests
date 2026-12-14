@@ -1,4 +1,7 @@
 import allure
+import pytest
+
+pytestmark = pytest.mark.ui
 
 
 @allure.epic("Администрирование")
@@ -21,15 +24,15 @@ class TestAdminPage:
     @allure.story("Управление товарами")
     @allure.title("Тест создания нового товара")
     @allure.severity(allure.severity_level.CRITICAL)
-    def test_create_new_product_in_admin_panel(self, admin_page):
+    def test_create_new_product_in_admin_panel(self, admin_page, product_name):
         admin_page.login_to_admin_panel()
         admin_page.open_products_page()
-        admin_page.add_new_product()
+        admin_page.add_new_product(product_name)
+        admin_page.assert_product_exists(product_name)
 
     @allure.story("Управление товарами")
     @allure.title("Тест удаления товара")
     @allure.severity(allure.severity_level.CRITICAL)
-    def test_delete_product_in_admin_panel(self, admin_page):
-        admin_page.login_to_admin_panel()
-        admin_page.open_products_page()
-        admin_page.delete_product()
+    def test_delete_product_in_admin_panel(self, admin_page, created_product):
+        admin_page.delete_product(created_product)
+        admin_page.assert_product_not_exists(created_product)
