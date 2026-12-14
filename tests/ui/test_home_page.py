@@ -17,9 +17,9 @@ class TestHomePage:
     @allure.title("Тест добавления товара в корзину")
     @allure.severity(allure.severity_level.CRITICAL)
     def test_add_product_to_cart(self, home_page):
-        home_page.open_product_page()
+        product_name = home_page.open_product_page()
         home_page.add_to_cart()
-        home_page.check_cart()
+        home_page.check_cart(product_name)
 
     @allure.story("Работа с ценами")
     @allure.title("Тест изменения цен при смене валюты")

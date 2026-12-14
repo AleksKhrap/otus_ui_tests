@@ -80,14 +80,22 @@ pipeline {
                     if (params.TEST_SCOPE in ['api']) {
                         def apiContainer = "api-test-${BUILD_NUMBER}-${env.BUILD_ID}"
                         try {
-                            sh """
-                                docker run --name ${apiContainer} \\
-                                    --network selenoid \\
-                                    -e TEST_SCOPE=${params.TEST_SCOPE} \\
-                                    ${imageName} \\
-                                    --api-url=${params.API_URL} \\
-                                    -n ${params.THREADS}
-                            """
+                            withCredentials([usernamePassword(
+                                credentialsId: 'restful-booker-api',
+                                usernameVariable: 'API_USER',
+                                passwordVariable: 'API_PASSWORD'
+                            )]) {
+                                sh """
+                                    docker run --name ${apiContainer} \\
+                                        --network selenoid \\
+                                        -e TEST_SCOPE=${params.TEST_SCOPE} \\
+                                        -e API_USER \\
+                                        -e API_PASSWORD \\
+                                        ${imageName} \\
+                                        --api-url=${params.API_URL} \\
+                                        -n ${params.THREADS}
+                                """
+                            }
                         } catch (Exception e) {
                             exitCode = 1
                         } finally {
@@ -101,18 +109,26 @@ pipeline {
                     if (params.TEST_SCOPE in ['ui']) {
                         def uiContainer = "ui-test-${BUILD_NUMBER}-${env.BUILD_ID}"
                         try {
-                            sh """
-                                docker run --name ${uiContainer} \\
-                                    --network selenoid \\
-                                    -e TEST_SCOPE=${params.TEST_SCOPE} \\
-                                    ${imageName} \\
-                                    --browser=${params.BROWSER} \\
-                                    --headless=true \\
-                                    --url=${params.APP_URL} \\
-                                    --executor=${params.EXECUTOR} \\
-                                    --browser_version=${params.BROWSER_VERSION} \\
-                                    -n ${params.THREADS}
-                            """
+                            withCredentials([usernamePassword(
+                                credentialsId: 'prestashop-admin',
+                                usernameVariable: 'ADMIN_EMAIL',
+                                passwordVariable: 'ADMIN_PASSWORD'
+                            )]) {
+                                sh """
+                                    docker run --name ${uiContainer} \\
+                                        --network selenoid \\
+                                        -e TEST_SCOPE=${params.TEST_SCOPE} \\
+                                        -e ADMIN_EMAIL \\
+                                        -e ADMIN_PASSWORD \\
+                                        ${imageName} \\
+                                        --browser=${params.BROWSER} \\
+                                        --headless=true \\
+                                        --url=${params.APP_URL} \\
+                                        --executor=${params.EXECUTOR} \\
+                                        --browser_version=${params.BROWSER_VERSION} \\
+                                        -n ${params.THREADS}
+                                """
+                            }
                         } catch (Exception e) {
                             exitCode = 1
                         } finally {
@@ -127,19 +143,33 @@ pipeline {
                     if (params.TEST_SCOPE == 'all') {
                         def allContainer = "all-test-${BUILD_NUMBER}-${env.BUILD_ID}"
                         try {
-                            sh """
-                                docker run --name ${allContainer} \\
-                                    --network selenoid \\
-                                    -e TEST_SCOPE=all \\
-                                    ${imageName} \\
-                                    --browser=${params.BROWSER} \\
-                                    --headless=true \\
-                                    --url=${params.APP_URL} \\
-                                    --executor=${params.EXECUTOR} \\
-                                    --browser_version=${params.BROWSER_VERSION} \\
-                                    --api-url=${params.API_URL} \\
-                                    -n ${params.THREADS}
-                            """
+                            withCredentials([usernamePassword(
+                                credentialsId: 'prestashop-admin',
+                                usernameVariable: 'ADMIN_EMAIL',
+                                passwordVariable: 'ADMIN_PASSWORD'
+                            ), usernamePassword(
+                                credentialsId: 'restful-booker-api',
+                                usernameVariable: 'API_USER',
+                                passwordVariable: 'API_PASSWORD'
+                            )]) {
+                                sh """
+                                    docker run --name ${allContainer} \\
+                                        --network selenoid \\
+                                        -e TEST_SCOPE=all \\
+                                        -e ADMIN_EMAIL \\
+                                        -e ADMIN_PASSWORD \\
+                                        -e API_USER \\
+                                        -e API_PASSWORD \\
+                                        ${imageName} \\
+                                        --browser=${params.BROWSER} \\
+                                        --headless=true \\
+                                        --url=${params.APP_URL} \\
+                                        --executor=${params.EXECUTOR} \\
+                                        --browser_version=${params.BROWSER_VERSION} \\
+                                        --api-url=${params.API_URL} \\
+                                        -n ${params.THREADS}
+                                """
+                            }
                         } catch (Exception e) {
                             exitCode = 1
                         } finally {

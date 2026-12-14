@@ -2,6 +2,7 @@ import allure
 import pytest
 import logging
 from config import settings
+from utils import get_random_string
 
 pytestmark = pytest.mark.api
 
@@ -16,15 +17,13 @@ class TestAuth:
     def test_create_token_success(self, api_client):
         self.logger.info("ТЕСТ: Успешное получение auth_token")
 
-        username, password = settings.API_USER, settings.API_PASSWORD
-        self.logger.info("Запрос токена с credentials: admin/***")
+        username, password = settings.get_api_creds()
 
         response = api_client.create_token(username=username, password=password)
 
         assert response.status_code == 200
 
         body = response.json()
-        self.logger.info("Токен получен: %s", body.get("token", "не найден"))
 
         assert "token" in body
 
@@ -34,43 +33,49 @@ class TestAuth:
         self.logger.info("Токен валиден")
 
     @allure.story("Создание токена")
-    @allure.title("Ошибка авторизации для некорректных credentials: {username}/{password}")
+    @allure.title("Ошибка авторизации при неверных данных: {invalid_fields}")
     @pytest.mark.parametrize(
-        "username,password",
+        "invalid_fields",
         [
-            ("admin", "wrong_password"),
-            ("wrong_user", "password123"),
-            ("wrong_user", "wrong_password"),
+            ("username",),
+            ("password",),
+            ("username", "password"),
         ],
+        ids=["invalid_username", "invalid_password", "invalid_both"],
     )
-    def test_create_token_with_invalid_credentials(self, api_client, username, password):
-        self.logger.info("Ошибка авторизации для %s/%s", username, password)
+    def test_create_token_with_invalid_credentials(self, api_client, invalid_fields):
+        self.logger.info(f"Ошибка авторизации при неверных данных: {invalid_fields}")
 
-        response = api_client.create_token(username=username, password=password)
+        username, password = settings.get_api_creds()
+        payload = {"username": username, "password": password}
+
+        for field in invalid_fields:
+            payload[field] = get_random_string()
+
+        response = api_client.create_token(**payload)
 
         assert response.status_code == 200
         body = response.json()
 
-        assert "token" not in body
+        has_token = "token" in body
+        assert not has_token, "При некорректных данных авторизации получен токен"
         assert body.get("reason") == "Bad credentials"
 
     @allure.story("Создание токена")
     @allure.title("Ошибка авторизации при пустом поле {field_name}")
-    @pytest.mark.parametrize(
-        "field_name,payload",
-        [
-            ("username", {"username": "", "password": "password123"}),
-            ("password", {"username": "admin", "password": ""}),
-        ],
-    )
-    def test_create_token_with_empty_required_field(self, api_client, field_name, payload):
-        self.logger.info("Ошибка авторизации при пустом поле %s", field_name)
-        response = api_client._request("POST", "/auth", json=payload, headers=api_client._json_headers())
+    @pytest.mark.parametrize("field_name", ["username", "password"])
+    def test_create_token_with_empty_required_field(self, api_client, field_name):
+        self.logger.info(f"Ошибка авторизации при пустом поле {field_name}")
+
+        username, password = settings.get_api_creds()
+        payload = {"username": username, "password": password}
+        payload[field_name] = ""
+        response = api_client.create_token(**payload)
 
         assert response.status_code == 200
 
         body = response.json()
-        self.logger.info("Ответ: %s", body)
 
-        assert "token" not in body
+        has_token = "token" in body
+        assert not has_token, "При некорректных данных авторизации получен токен"
         assert body.get("reason") == "Bad credentials"

@@ -1,6 +1,7 @@
 import allure
 import pytest
 import logging
+from datetime import date, timedelta
 from config import settings
 
 pytestmark = pytest.mark.api
@@ -67,12 +68,15 @@ class TestBookingRead:
     def test_get_booking_ids_with_date_filters(self, api_client, create_booking):
         self.logger.info("Фильтрация бронирований по датам")
 
+        booking_id = create_booking["bookingid"]
         dates = create_booking["booking"]["bookingdates"]
-        self.logger.info("Даты бронирования: checkin=%s, checkout=%s", dates["checkin"], dates["checkout"])
+        checkin = date.fromisoformat(dates["checkin"]) - timedelta(days=1)
+        checkout = date.fromisoformat(dates["checkout"]) + timedelta(days=1)
+        self.logger.info(f"Даты фильтра: checkin={checkin}, checkout={checkout}")
 
         response = api_client.get_booking_ids(
-            checkin=dates["checkin"],
-            checkout=dates["checkout"]
+            checkin=checkin.isoformat(),
+            checkout=checkout.isoformat()
         )
 
         assert response.status_code == 200
@@ -80,9 +84,36 @@ class TestBookingRead:
         body = response.json()
         assert isinstance(body, list)
 
+        booking_ids = []
         for item in body:
             assert "bookingid" in item
             assert isinstance(item["bookingid"], int)
+            booking_ids.append(item["bookingid"])
+
+        assert booking_id in booking_ids, (
+            f"Бронирование с ID {booking_id} отсутствует в результатах фильтрации"
+        )
+
+    @allure.story("Фильтрация бронирований")
+    @allure.title("Исключение бронирования по дате {field_name}")
+    @pytest.mark.parametrize("field_name, days", [("checkin", 1), ("checkout", -1)])
+    def test_date_filter_excludes_booking(self, api_client, create_booking, field_name, days):
+        booking_id = create_booking["bookingid"]
+        dates = create_booking["booking"]["bookingdates"]
+        filter_date = date.fromisoformat(dates[field_name]) + timedelta(days=days)
+        params = {field_name: filter_date.isoformat()}
+        self.logger.info(f"Параметры фильтра: {params}")
+
+        response = api_client.get_booking_ids(**params)
+        assert response.status_code == 200
+
+        body = response.json()
+        assert isinstance(body, list)
+        booking_ids = [item["bookingid"] for item in body]
+        assert all(isinstance(item_id, int) for item_id in booking_ids)
+        assert booking_id not in booking_ids, (
+            f"Бронирование с ID {booking_id} попало в выдачу при фильтре {params}"
+        )
 
     @allure.story("Получение бронирования")
     @allure.title("Получение существующего бронирования по ID")

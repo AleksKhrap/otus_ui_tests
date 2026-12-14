@@ -13,9 +13,10 @@ class HomePage(BasePage):
     CART = (By.XPATH, '//div[@id="_desktop_cart"]')
 
     PRODUCTS = (By.XPATH, '//*[contains(@class, "js-product-miniature")]')
+    PRODUCT_NAME = (By.CSS_SELECTOR, "#product #main h1")
     ADD_TO_CART_BTN = (By.XPATH, '//button[@data-button-action="add-to-cart"]')
     CLOSE_BUTTON = (By.XPATH, '//*[@id="blockcart-modal"]//button[@class="close"]')
-    CART_ITEMS = (By.XPATH, '//*[@class="cart-item"]')
+    CART_PRODUCT_NAMES = (By.CSS_SELECTOR, ".cart-item .product-line-info a.label")
 
     MODAL_LABEL = (By.XPATH, '//*[@id="myModalLabel"]')
 
@@ -35,16 +36,18 @@ class HomePage(BasePage):
         self.logger.info("Все элементы главной страницы видимы")
 
     @allure.step("Открытие страницы случайного товара")
-    def open_product_page(self):
+    def open_product_page(self) -> str:
         self.logger.info("Открытие страницы случайного товара")
 
         all_products = self.find_all_elements(self.PRODUCTS)
-        if all_products:
-            self.click_on_random_element(all_products)
-            self.logger.debug(f"Выбран товар из {len(all_products)} доступных")
-        else:
-            self.logger.error("Товары не найдены на главной странице")
-            raise Exception("Products not found")
+        assert all_products, "Товары не найдены на главной странице"
+
+        self.click_on_random_element(all_products)
+        product_name = self.get_visible_element(self.PRODUCT_NAME).text.strip()
+        assert product_name, "На странице товара отсутствует название"
+
+        self.logger.info(f"Выбран товар: {product_name}")
+        return product_name
 
     @allure.step("Добавление товара в корзину")
     def add_to_cart(self):
@@ -55,17 +58,22 @@ class HomePage(BasePage):
 
         self.logger.info("Товар добавлен в корзину")
 
-    @allure.step("Проверка корзины")
-    def check_cart(self):
-        self.logger.info("Проверка корзины")
+    @allure.step("Проверка наличия товара в корзине: {product_name}")
+    def check_cart(self, product_name: str):
+        self.logger.info(f"Проверка наличия товара в корзине: {product_name}")
 
         self.assert_element_invisible(self.MODAL_LABEL)
         self.get_visible_element(self.CART).click()
 
-        products_list = self.find_all_elements(self.CART_ITEMS)
-        self.logger.debug(f"Найдено товаров в корзине: {len(products_list)}")
+        self.assert_element_visible(self.CART_PRODUCT_NAMES)
+        product_names = self.get_all_element_values(self.CART_PRODUCT_NAMES)
+        self.logger.debug(f"Товары в корзине: {product_names}")
 
-        assert len(products_list) == 1
+        expected_name = product_name.lower().split()
+        normalized_names = [name.lower().split() for name in product_names]
+        assert expected_name in normalized_names, (
+            f"Товар {product_name!r} отсутствует в корзине. Найдены товары: {product_names}"
+        )
 
         self.logger.info("Корзина проверена успешно")
 

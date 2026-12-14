@@ -1,6 +1,8 @@
 import allure
 import pytest
+from functools import partial
 from api_core.client import ApiContext, BookerClient
+from config import settings
 from utils import get_random_string
 import logging
 from datetime import datetime
@@ -34,21 +36,18 @@ def api_client(request: pytest.FixtureRequest, api_context: ApiContext) -> Booke
 
 @pytest.fixture(scope="session")
 def auth_token(request: pytest.FixtureRequest) -> str:
+    username, password = settings.get_api_creds()
     context = ApiContext()
     client = BookerClient(base_url=request.config.getoption("--api-url"), context=context)
 
     try:
-        response = client.create_token(username="admin", password="password123")
-        assert response.status_code == 200, response.text
+        response = client.create_token(username=username, password=password)
+        assert response.status_code == 200, (
+            f"Ожидался статус 200, получен {response.status_code}"
+        )
 
         token = response.json().get("token")
-        assert token, response.text
-
-        allure.attach(
-            token,
-            name="auth_token",
-            attachment_type=allure.attachment_type.TEXT,
-        )
+        assert token, "В ответе отсутствует токен авторизации"
         return token
     finally:
         client.close()
@@ -71,24 +70,37 @@ def booking_payload() -> dict:
 
 
 @pytest.fixture()
-def create_booking(api_client: BookerClient, auth_token: str, booking_payload: dict) -> dict:
+def create_booking_factory(request: pytest.FixtureRequest, api_client: BookerClient, auth_token: str):
     logger = logging.getLogger("fixtures")
-    with allure.step("Создание тестового бронирования"):
-        logger.info("Создание бронирования с payload: %s", booking_payload)
-        response = api_client.add_booking(booking_payload)
-        assert response.status_code == 200, response.text
 
-        body = response.json()
-        booking_id = body["bookingid"]
+    def cleanup(booking_id: int):
+        with allure.step(f"Удаление тестового бронирования с ID {booking_id}"):
+            logger.info(f"Удаление бронирования с ID {booking_id}")
+            response = api_client.delete_booking(booking_id=booking_id, token=auth_token)
+            assert response.status_code == 201, (
+                f"Не удалось удалить бронирование с ID {booking_id}. "
+                f"Ожидался статус 201, получен {response.status_code}"
+            )
 
-        logger.info("Создано бронирование с id: %s", booking_id)
+    def create(payload: dict):
+        with allure.step("Создание тестового бронирования"):
+            response = api_client.add_booking(payload)
+            if response.status_code in (200, 201):
+                booking_id = response.json().get("bookingid")
+                assert type(booking_id) is int, "В ответе отсутствует корректный bookingid"
+                request.addfinalizer(partial(cleanup, booking_id))
+                logger.info(f"Создано бронирование с ID {booking_id}")
+            return response
 
-        yield {"bookingid": booking_id, "booking": body["booking"]}
+    return create
 
-    if booking_id:
-        with allure.step("Удаление тестового бронирования"):
-            logger.info("Удаление бронирования id: %s", booking_id)
-            api_client.delete_booking(booking_id=booking_id, token=auth_token)
+
+@pytest.fixture()
+def create_booking(create_booking_factory, booking_payload: dict) -> dict:
+    response = create_booking_factory(booking_payload)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    return {"bookingid": body["bookingid"], "booking": body["booking"]}
 
 
 @pytest.fixture()

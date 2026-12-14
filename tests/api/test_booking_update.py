@@ -33,40 +33,25 @@ class TestBookingUpdate:
         assert get_response.json() == updated_payload
 
     @allure.story("Обновление бронирования")
-    @allure.title("Частичное обновление имени")
-    def test_partial_update_booking_firstname(self, api_client, create_booking, auth_token):
-        self.logger.info("Частичное обновление имени")
-
-        patch_payload = data.PATCHED_NAME
-
+    @allure.title("Частичное обновление бронирования: {param_id}")
+    @pytest.mark.parametrize(
+        "patch_payload",
+        [data.PATCHED_NAME, data.ADDITIONAL_DINNER],
+        ids=["firstname", "additionalneeds"],
+    )
+    def test_partial_update_booking_success(self, api_client, create_booking, auth_token, patch_payload):
         booking_id = create_booking["bookingid"]
-        self.logger.info("Частичное обновление бронирования ID %s", booking_id)
+        expected_booking = create_booking["booking"] | patch_payload
+        self.logger.info(f"Частичное обновление бронирования ID {booking_id}")
 
         response = api_client.partial_update_booking(booking_id, patch_payload, token=auth_token)
 
         assert response.status_code == 200
-        body = response.json()
+        assert response.json() == expected_booking
 
-        assert body["firstname"] == patch_payload["firstname"]
-        assert body["lastname"] == create_booking["booking"]["lastname"]
-
-    @allure.story("Обновление бронирования")
-    @allure.title("Частичное обновление additionalneeds")
-    def test_partial_update_booking_additionalneeds(self, api_client, create_booking, auth_token):
-        self.logger.info("Частичное обновление additionalneeds")
-
-        patch_payload = data.ADDITIONAL_DINNER
-
-        booking_id = create_booking["bookingid"]
-        self.logger.info("Частичное обновление бронирования ID %s", booking_id)
-
-        response = api_client.partial_update_booking(booking_id, patch_payload, token=auth_token)
-
-        assert response.status_code == 200
-        body = response.json()
-
-        assert body["additionalneeds"] == "Dinner"
-        assert body["firstname"] == create_booking["booking"]["firstname"]
+        get_response = api_client.get_booking(booking_id)
+        assert get_response.status_code == 200
+        assert get_response.json() == expected_booking
 
     @allure.story("Обновление бронирования")
     @allure.title("Полное обновление без токена запрещено")

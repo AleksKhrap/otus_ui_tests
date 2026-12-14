@@ -15,7 +15,7 @@ class TestPing:
     def test_ping(self, api_client):
         self.logger.info("Проверка доступности API (ping)")
 
-        response = api_client.session.get(f"{api_client.base_url}/ping")
+        response = api_client.ping()
 
         assert response.status_code == 201, f"Ожидался 201, но получен {response.status_code}"
 

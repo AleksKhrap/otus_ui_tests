@@ -3,6 +3,7 @@ import allure
 import requests
 from typing import Any
 import logging
+from utils import mask_sensitive_data
 
 
 class ApiContext:
@@ -24,6 +25,7 @@ class ApiContext:
             "params": params,
             "json": json_body,
         }
+        self.last_response = {}
 
     def remember_response(self, response: requests.Response) -> None:
         try:
@@ -40,13 +42,18 @@ class ApiContext:
     def attach(self) -> None:
         if self.last_request:
             allure.attach(
-                json.dumps(self.last_request, ensure_ascii=False, indent=2),
+                json.dumps(mask_sensitive_data(self.last_request), ensure_ascii=False, indent=2),
                 name="last_request",
                 attachment_type=allure.attachment_type.JSON,
             )
         if self.last_response:
+            masked_response = mask_sensitive_data(self.last_response)
+            url = self.last_request.get("url", "")
+            if url.rstrip("/").endswith("/auth") and not isinstance(masked_response["body"], dict):
+                masked_response["body"] = "***"
+
             allure.attach(
-                json.dumps(self.last_response, ensure_ascii=False, indent=2),
+                json.dumps(masked_response, ensure_ascii=False, indent=2),
                 name="last_response",
                 attachment_type=allure.attachment_type.JSON,
             )
@@ -87,9 +94,10 @@ class BookerClient:
             "json": request_kwargs.get("json"),
             "headers": request_kwargs.get("headers"),
         }
+        request_path = response.request.path_url.partition("?")[0]
         allure.attach(
-            json.dumps(req_payload, ensure_ascii=False, indent=2),
-            name=f"request_{method}_{response.request.path_url.replace('/', '_')}",
+            json.dumps(mask_sensitive_data(req_payload), ensure_ascii=False, indent=2),
+            name=f"request_{method}_{request_path.replace('/', '_')}",
             attachment_type=allure.attachment_type.JSON,
         )
 
@@ -98,13 +106,16 @@ class BookerClient:
         except ValueError:
             response_body = response.text
 
+        if url.rstrip("/").endswith("/auth") and not isinstance(response_body, dict):
+            response_body = "***"
+
         resp_payload = {
             "status_code": response.status_code,
             "headers": dict(response.headers),
             "body": response_body,
         }
         allure.attach(
-            json.dumps(resp_payload, ensure_ascii=False, indent=2),
+            json.dumps(mask_sensitive_data(resp_payload), ensure_ascii=False, indent=2),
             name=f"response_{response.status_code}",
             attachment_type=allure.attachment_type.JSON,
         )
@@ -118,6 +129,9 @@ class BookerClient:
         if token:
             headers["Cookie"] = f"token={token}"
         return headers
+
+    def ping(self) -> requests.Response:
+        return self._request("GET", "/ping")
 
     def create_token(self, username: str, password: str) -> requests.Response:
         return self._request(

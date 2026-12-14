@@ -10,6 +10,15 @@ DOLLAR = (By.XPATH, '//*[@title="US Dollar"]')
 
 EMAIL_DOMAINS = ["mail.ru", "gmail.com", "yandex.ru", "bk.ru"]
 
+SENSITIVE_FIELDS = {
+    "username",
+    "password",
+    "token",
+    "cookie",
+    "set-cookie",
+    "authorization",
+}
+
 logger = logging.getLogger("utils")
 
 def open_page(page, url):
@@ -62,3 +71,20 @@ def get_random_price(min_price=10.0, max_price=1000.0):
     price = round(random.uniform(min_price, max_price), 2)
     logger.debug(f"Сгенерирована цена: {price}")
     return price
+
+
+def mask_sensitive_data(data):
+    """Возвращает копию данных для отчёта со скрытыми значениями чувствительных полей."""
+    if isinstance(data, dict):
+        masked = {}
+        for key, value in data.items():
+            if isinstance(key, str) and key.lower() in SENSITIVE_FIELDS:
+                masked[key] = "***"
+            else:
+                masked[key] = mask_sensitive_data(value)
+        return masked
+
+    if isinstance(data, list):
+        return [mask_sensitive_data(item) for item in data]
+
+    return data

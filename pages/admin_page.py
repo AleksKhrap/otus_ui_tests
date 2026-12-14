@@ -1,4 +1,5 @@
 from selenium.webdriver.common.by import By
+from selenium.webdriver.support import expected_conditions as EC
 from .base_page import BasePage
 from utils import get_random_price
 from config import settings
@@ -32,13 +33,14 @@ class AdminPage(BasePage):
 
     SUCCESSFUL_ALERT = (By.XPATH, '//*[@class="alert alert-success d-print-none"]')
 
-    ALL_PRODUCT_IDS = (By.XPATH, '//*[contains(@class, "column-id_product")]')
-
-    ADDITIONAL_ACTIONS = (By.XPATH, '//*[@id="product_grid_table"]/tbody/tr[1]//a[2]')
-    DELETE_BUTTON = (By.XPATH, '//*[@id="product_grid_table"]/tbody/tr[1]//a[@data-title="Delete selection"]')
+    PRODUCT_TABLE = (By.ID, "product_grid_table")
+    NAME_FILTER = (By.CSS_SELECTOR, '#product_grid_table thead [data-column-id="name"] input')
+    SEARCH_BUTTON = (By.CSS_SELECTOR, '#product_grid_table thead button[type="submit"]')
+    SINGLE_RESULT = '#product_grid_table[data-total="1"] tbody > tr:only-child'
+    PRODUCT_NAME_CELL = (By.CSS_SELECTOR, f"{SINGLE_RESULT} td.column-name")
+    ADDITIONAL_ACTIONS = (By.CSS_SELECTOR, f"{SINGLE_RESULT} .btn-group-action .dropdown-toggle")
+    DELETE_BUTTON = (By.CSS_SELECTOR, f'{SINGLE_RESULT} a[data-title="Delete selection"]')
     MODAL_DELETE_BUTTON = (By.XPATH, '//button[@class="btn btn-danger btn-lg btn-confirm-submit"]')
-
-    TEST_PRODUCT_NAME = "Test product"
 
     @allure.step("Проверка видимости формы логина")
     def assert_login_form_is_visible(self):
@@ -92,8 +94,10 @@ class AdminPage(BasePage):
     def open_products_page(self):
         self.logger.info("Открытие страницы товаров")
 
-        self.expand_catalog_menu()
+        if not any(link.is_displayed() for link in self.find_all_elements(self.PRODUCTS_SUBMENU)):
+            self.expand_catalog_menu()
         self.open_admin_products_page()
+        self.get_visible_element(self.PRODUCT_TABLE)
 
         self.logger.info("Страница товаров открыта")
 
@@ -127,16 +131,42 @@ class AdminPage(BasePage):
 
         self.logger.debug("Переключились в iframe")
 
-    @allure.step("Получение списка ID товаров")
-    def get_all_product_id_values(self):
-        self.logger.info("Получение списка ID товаров")
+    @allure.step("Поиск товара по названию: {product_name}")
+    def search_product(self, product_name: str) -> bool:
+        if not product_name.strip():
+            raise ValueError("Название товара не должно быть пустым")
 
-        id_values_list = self.get_all_element_values(self.ALL_PRODUCT_IDS)
-        self.logger.debug(f"Получены ID: {id_values_list}")
-        return id_values_list
+        self.open_products_page()
+        table = self.get_visible_element(self.PRODUCT_TABLE)
+        self.clear_and_send_keys(self.get_visible_element(self.NAME_FILTER), product_name)
+        self.get_visible_element(self.SEARCH_BUTTON).click()
+        self._get_wait(15).until(EC.staleness_of(table))
+
+        table = self.get_visible_element(self.PRODUCT_TABLE, timeout=15)
+        if self.get_visible_element(self.NAME_FILTER).get_attribute("value") != product_name:
+            raise AssertionError(f"Фильтр по названию {product_name!r} не применился")
+        total = int(table.get_attribute("data-total"))
+        if total == 0:
+            return False
+        if total != 1:
+            raise AssertionError(f"По названию {product_name!r} найдено товаров: {total}")
+
+        actual_name = self.get_visible_element(self.PRODUCT_NAME_CELL).text.strip()
+        if actual_name != product_name:
+            raise AssertionError(f"Ожидался товар {product_name!r}, найден {actual_name!r}")
+        return True
+
+    @allure.step("Проверка наличия товара: {product_name}")
+    def assert_product_exists(self, product_name: str):
+        if not self.search_product(product_name):
+            raise AssertionError(f"Товар {product_name!r} не найден")
+
+    @allure.step("Проверка отсутствия товара: {product_name}")
+    def assert_product_not_exists(self, product_name: str):
+        assert not self.search_product(product_name), f"Товар {product_name!r} остался в каталоге"
 
     @allure.step("Добавление нового товара")
-    def add_new_product(self):
+    def add_new_product(self, product_name: str):
         self.logger.info("Начало создания нового товара")
 
         self.get_visible_element(self.ADD_NEW_PRODUCT_BTN).click()
@@ -149,10 +179,10 @@ class AdminPage(BasePage):
         self.browser.switch_to.default_content()
 
         with allure.step("Заполнение названия товара"):
-            product_name = self.get_visible_element(self.PRODUCT_NAME, timeout=30)
-            self.clear_and_send_keys(product_name, self.TEST_PRODUCT_NAME)
+            product_name_field = self.get_visible_element(self.PRODUCT_NAME, timeout=30)
+            self.clear_and_send_keys(product_name_field, product_name)
 
-            self.logger.debug(f"Название: {self.TEST_PRODUCT_NAME}")
+            self.logger.debug(f"Название: {product_name}")
 
         with allure.step("Заполнение цены товара"):
             self.get_visible_element(self.PRICING).click()
@@ -163,7 +193,7 @@ class AdminPage(BasePage):
             self.logger.debug(f"Цена: {retail_price_value}")
 
         with allure.step("Проверка рассчитанной цены"):
-            product_name.click()
+            product_name_field.click()
             result_rt_price = self.get_visible_element(self.RESULT_RETAIL_PRICE)
             result_rt_price_value = result_rt_price.get_attribute('value')
             assert retail_price_value == round(float(result_rt_price_value), 2), \
@@ -184,24 +214,26 @@ class AdminPage(BasePage):
 
         self.logger.info("Товар успешно создан")
 
-    @allure.step("Удаление товара")
-    def delete_product(self):
-        self.logger.info("Начало удаления товара")
-
-        id_list_values = self.get_all_product_id_values()
-        self.logger.debug(f"ID до удаления: {id_list_values}")
-
+    @allure.step("Подтверждение удаления товара")
+    def _confirm_product_deletion(self):
+        table = self.get_visible_element(self.PRODUCT_TABLE)
         self.get_visible_element(self.ADDITIONAL_ACTIONS).click()
-        self.get_visible_element(self.DELETE_BUTTON).click()
 
+        delete_button = self.get_visible_element(self.DELETE_BUTTON)
+        self._get_wait(5).until(EC.element_to_be_clickable(delete_button)).click()
         self.get_visible_element(self.MODAL_DELETE_BUTTON).click()
+        self._get_wait(15).until(EC.staleness_of(table))
 
         self.assert_element_visible(self.SUCCESSFUL_ALERT)
 
-        new_id_list_values = self.get_all_product_id_values()
-        self.logger.debug(f"ID после удаления: {new_id_list_values}")
+    @allure.step("Удаление товара: {product_name}")
+    def delete_product(self, product_name: str):
+        self.assert_product_exists(product_name)
+        self._confirm_product_deletion()
+        self.logger.info("Подтверждено удаление товара %s", product_name)
 
-        assert id_list_values not in new_id_list_values, (f"Исходный список: {id_list_values} целиком содержится"
-                                                          f"в новом списке: {new_id_list_values}, но не должен")
-
-        self.logger.info("Товар успешно удален")
+    @allure.step("Очистка тестового товара: {product_name}")
+    def delete_product_if_exists(self, product_name: str):
+        if self.search_product(product_name):
+            self._confirm_product_deletion()
+            self.assert_product_not_exists(product_name)
